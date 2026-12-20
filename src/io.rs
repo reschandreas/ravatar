@@ -4,9 +4,9 @@ use crate::utils::get_full_filename;
 use async_trait::async_trait;
 use azure_core::credentials::TokenCredential;
 use azure_core::http::{RequestContent, StatusCode};
-use azure_identity::DefaultAzureCredential;
-use azure_storage_blob::models::BlobClientGetPropertiesResultHeaders;
-use azure_storage_blob::{BlobClient, BlobClientOptions, BlockBlobClientUploadOptions};
+use azure_identity::DeveloperToolsCredential;
+use azure_storage_blob::models::{BlobClientGetPropertiesResultHeaders, BlockBlobClientUploadOptions};
+use azure_storage_blob::{BlobClient, BlobClientOptions};
 use filetime::FileTime;
 use futures::channel::mpsc::{channel, Receiver};
 use futures::executor::block_on;
@@ -381,12 +381,12 @@ impl AzureBlobStorage {
         container: &str,
         blob_path: &str,
     ) -> Option<BlobClient> {
-        let credential = DefaultAzureCredential::builder().build().unwrap();
+        let credential = DeveloperToolsCredential::new(None).unwrap();
         let client = BlobClient::new(
             storage_account_url,
-            container.to_string(),
-            blob_path.to_string(),
-            credential,
+            container,
+            blob_path,
+            Some(credential),
             Some(BlobClientOptions::default()),
         );
         if client.is_err() {
@@ -446,22 +446,10 @@ impl AzureBlobStorage {
         );
         if let Some(blob) = blob_client {
             if let Ok(blob) = blob.download(None).await {
-                return Ok(blob.into_raw_body().collect().await.unwrap().to_vec());
+                return Ok(blob.body.collect().await.unwrap().to_vec());
             }
         }
         Err(format!("Failed to create BlobClient for path: {}", path.display()))
-        
-        // let content = blob_client
-        //     .unwrap()
-        //     .download(None)
-        //     .await
-        //     .unwrap()
-        //     .into_raw_body()
-        //     .collect()
-        //     .await
-        //     .unwrap()
-        //     .to_vec();
-        // Ok(content)
     }
 
     async fn write(&self, path: &Path, data: &[u8]) -> Result<(), String> {
@@ -479,12 +467,7 @@ impl AzureBlobStorage {
         }
         let result = blob_client
             .unwrap()
-            .upload(
-                RequestContent::from(data.to_vec()),
-                true,
-                u64::try_from(data.len()).unwrap(),
-                Some(options),
-            )
+            .upload(RequestContent::from(data.to_vec()), Some(options))
             .await
             .map_err(|e| e.to_string());
         if let Err(e) = result {
@@ -642,10 +625,10 @@ impl AzureBlobStorage {
     }
 
     async fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>, String> {
-        let credential = DefaultAzureCredential::builder().build().unwrap();
+        let credential = DeveloperToolsCredential::new(None).unwrap();
 
         let token_response = credential
-            .get_token(&["https://storage.azure.com/.default"])
+            .get_token(&["https://storage.azure.com/.default"], None)
             .await
             .unwrap();
 
