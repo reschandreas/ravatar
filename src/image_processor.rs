@@ -729,7 +729,7 @@ async fn resize_image(
 #[cfg(feature = "face_recognition")]
 fn detect_face_in_image(source: &Path) -> Option<FaceLocation> {
     use dlib_face_recognition::*;
-    if let Ok(image) = image_dlib::open(source) {
+    if let Ok(image) = image::open(source) {
         let matrix = ImageMatrix::from_image(&image.to_rgb8());
         let detector = FaceDetector::default();
         let face_locations = detector.face_locations(&matrix);
