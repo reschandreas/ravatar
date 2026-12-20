@@ -764,11 +764,12 @@ async fn svg_to_png(source: &str, output_path: &str, config: Config) {
     let storage_backend = config.storage_backend.clone().unwrap();
     // Parse SVG data into a tree
     let opt = resvg::usvg::Options::default();
+    let resolvers = resvg::usvg::Resolvers::default();
     let content = storage_backend
         .read(PathBuf::from(source).as_path())
         .await
         .expect("Could not read source");
-    if let Ok(rtree) = Tree::from_data(&content, &opt) {
+    if let Ok(rtree) = Tree::from_data(&content, &opt, &resolvers) {
         // Set up the render target
         if let Some(mut pixmap) =
             Pixmap::new(rtree.size().width() as u32, rtree.size().height() as u32)
