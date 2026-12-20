@@ -3,7 +3,8 @@ use crate::structs::{Config, EnumerationResults};
 use crate::utils::get_full_filename;
 use async_trait::async_trait;
 use azure_core::credentials::TokenCredential;
-use azure_core::http::{RequestContent, StatusCode};
+use azure_core::http::{RequestContent, StatusCode, Url};
+use std::sync::Arc;
 use azure_identity::DeveloperToolsCredential;
 use azure_storage_blob::models::{BlobClientGetPropertiesResultHeaders, BlockBlobClientUploadOptions};
 use azure_storage_blob::{BlobClient, BlobClientOptions};
@@ -230,10 +231,10 @@ impl StorageBackend for LocalStorage {
         }
 
         let raw_metadata = fs::metadata(raw).unwrap();
-        let raw_mtime = FileTime::from_last_modification_time(&raw_metadata);
+        let raw_mtime = FileTime::from_system_time(raw_metadata.modified().unwrap());
 
         let processed_metadata = fs::metadata(processed).unwrap();
-        let processed_mtime = FileTime::from_last_modification_time(&processed_metadata);
+        let processed_mtime = FileTime::from_system_time(processed_metadata.modified().unwrap());
         raw_mtime > processed_mtime
     }
 
@@ -246,7 +247,8 @@ impl StorageBackend for LocalStorage {
         let path = PathBuf::from(path);
         if path.exists() {
             let metadata = fs::metadata(path).ok()?;
-            Some(FileTime::from_last_modification_time(&metadata))
+            let modified = metadata.modified().ok()?;
+            Some(FileTime::from_system_time(modified))
         } else {
             None
         }
@@ -381,20 +383,32 @@ impl AzureBlobStorage {
         container: &str,
         blob_path: &str,
     ) -> Option<BlobClient> {
-        let credential = DeveloperToolsCredential::new(None).unwrap();
-        let client = BlobClient::new(
-            storage_account_url,
-            container,
-            blob_path,
-            Some(credential),
-            Some(BlobClientOptions::default()),
-        );
-        if client.is_err() {
-            log::error!("Failed to create BlobClient: {}", client.err().unwrap());
-            None
-        } else {
-            // log::info!("Successfully created BlobClient");
-            Some(client.unwrap())
+        let credential = match DeveloperToolsCredential::new(None) {
+            Ok(credential) => credential as Arc<dyn TokenCredential>,
+            Err(e) => {
+                log::error!("Failed to create Azure credential: {}", e);
+                return None;
+            }
+        };
+
+        let base = storage_account_url.trim_end_matches('/');
+        let container = container.trim_matches('/');
+        let blob_path = blob_path.trim_start_matches('/');
+        let blob_url = format!("{}/{}/{}", base, container, blob_path);
+        let blob_url = match Url::parse(&blob_url) {
+            Ok(url) => url,
+            Err(e) => {
+                log::error!("Failed to parse blob URL '{}': {}", blob_url, e);
+                return None;
+            }
+        };
+
+        match BlobClient::new(blob_url, Some(credential), Some(BlobClientOptions::default())) {
+            Ok(client) => Some(client),
+            Err(e) => {
+                log::error!("Failed to create BlobClient: {}", e);
+                None
+            }
         }
     }
 
