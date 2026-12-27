@@ -1,0 +1,23 @@
+name: Clean up container images
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 0'
+
+permissions:
+  packages: write
+
+concurrency:
+  group: ghcr-cleanup
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          keep-n-tagged: 10
+          exclude-tags: latest
+          delete-untagged: true
+          older-than: 30 days
